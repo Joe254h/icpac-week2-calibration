@@ -29,3 +29,21 @@ additive 14.170, empirical QM 16.306, raw ECMWF 15.585, climatology 15.652.
 
 **Decision at the end of group 1:** the stage-1 method for group 2 (MBC unless another method is
 clearly better and stable across seasons and years).
+
+## How to run (HPC, parallel partition)
+
+```bash
+conda activate climate_dell
+cd ~ && git clone https://github.com/Joe254h/icpac-week2-calibration.git   # first time; later: git pull
+cd icpac-week2-calibration
+bash group1_bias_correction/submit_group1.sh
+```
+
+1. **Column extraction (once):** 12 jobs read the 315 GB table and keep truth, raw ECMWF and MBC
+   (about 10 GB) in `calibration/columns_full/`. `/scratch` reads about 116 MB/s, so this is the
+   slow part (20–45 min); later runs skip it.
+2. **72 per-cell jobs** (12 months × 6 folds, 4 CPUs each) and **16 online jobs** (cells split in
+   16) run side by side.
+3. **Report** ranks every method on 2006–2021 (the cases every method scores):
+   `calibration/logs/group1_full/report.log`, `calibration/group1_full/GROUP1_METRICS.csv`, and
+   per-cell RMSE and bias maps in `GROUP1_CELL_MAPS.npz`.
