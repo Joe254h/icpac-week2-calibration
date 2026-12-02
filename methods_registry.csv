@@ -1,0 +1,43 @@
+group,id,method,inputs,fitted,output,data_source,status,script
+1,1.1,Additive (delta) correction,ECMWF only,per cell and month,amount,feature table,done (1-in-4),drivers_v1/cv_statistical.py
+1,1.2,Linear scaling,ECMWF only,per cell and month,amount,feature table,done (1-in-4),drivers_v1/cv_statistical.py
+1,1.3,MBC (monthly multiplicative; operational stage 1),ECMWF only,per cell and month,amount,feature table (operational column),done (1-in-4),drivers_v1/cv_statistical.py
+1,1.4,Local intensity scaling (LOCI),ECMWF only,per cell and month,amount,feature table,to do,
+1,1.5,Variance scaling,ECMWF only,per cell and month,amount,feature table,fixed - rerun pending,drivers_v1/cv_statistical.py
+1,1.6,Power transformation,ECMWF only,per cell and month,amount,feature table,to do,
+1,1.7,Empirical quantile mapping,ECMWF only,per cell and month,amount,feature table,done (1-in-4),drivers_v1/cv_statistical.py
+1,1.8,Parametric quantile mapping (gamma / Weibull),ECMWF only,per cell and month,amount,feature table,to do,
+1,1.9,Quantile delta mapping (QDM),ECMWF only,per cell and month,amount,feature table,to do,
+1,1.10,Wet-day frequency adjustment,ECMWF only,per cell and month,amount,feature table,to do,
+1,1.11,Adaptive bias correction (decaying average),ECMWF only (+ past observed errors),per cell; online,amount,feature table,written - full-mask run pending,drivers_v1/cv_adaptive.py
+1,1.12,Kalman filter bias correction,ECMWF only (+ past observed errors),per cell; online,amount,feature table,to do,
+1,1.13,Rolling-window correction,ECMWF only,per cell; last N years,amount,feature table,to do,
+2,2.1,Linear regression (MOS),ECMWF only,per cell and month,amount,feature table,done (1-in-4),drivers_v1/cv_statistical.py
+2,2.2,Multiple regression,all 119,pooled over cells,amount,feature table,to do,
+2,2.3,Ridge regression,all 119 (and 24 for comparison),pooled over cells,amount,feature table,done (1-in-4),drivers_v1/cv_statistical.py
+2,2.4,Lasso,all 119,pooled over cells,amount,feature table,to do,
+2,2.5,Elastic net,all 119,pooled over cells,amount,feature table,to do,
+2,2.6,Principal component regression (PCR),all 119,pooled over cells,amount,feature table,to do,
+2,2.7,Quantile regression,all 119,pooled over cells,amount quantiles,feature table,to do,
+2,2.8,Generalised additive models (splines),all 119,pooled over cells,amount,feature table,to do,
+2,2.9,CCA (ICPAC CPT),ECMWF fields (+ pattern drivers: EOFs),per region and month,amount maps,ECMWF maps + EOF table,to do,
+2,2.10,SVD / MCA,ECMWF fields (+ pattern drivers: EOFs),per region and month,amount maps,ECMWF maps + EOF table,to do,
+2,2.11,Analog method,all 119,pooled; nearest past cases,amount,feature table,to do,
+2,2.12,Persistence post-processing,ECMWF + antecedent rain (G4 of the 119),per cell or pooled,amount,feature table,to do,
+2,2.13,Random forest,all 119,pooled over cells,amount (residual on stage 1),feature table,to do,
+2,2.14,Gradient boosting (XGBoost / LightGBM / CatBoost),all 119 (and 24 for comparison),pooled over cells,amount (residual on stage 1),feature table,written - CatBoost ready,drivers_v1/cv_catboost.py
+2,2.15,Support vector regression,all 119,pooled (subsample),amount (residual on stage 1),feature table,to do,
+2,2.16,Neural network (MLP),all 119,pooled over cells,amount (residual on stage 1),feature table,to do,
+2,2.17,CNN / U-Net,ECMWF maps + 119 as map layers,whole maps,amount maps,gridded maps (new format),to do,
+2,2.18,ConvLSTM / transformers,ECMWF maps + 119 as map layers,whole maps over time,amount maps,gridded maps (new format),to do,
+2,2.19,Generative models (GAN / diffusion),ECMWF maps + 119 as map layers,whole maps,ensemble of amount maps,gridded maps (new format),to do,
+3,3.1,EMOS / NGR,ECMWF only (ensemble mean + spread); optional + 119,pooled or per cell,probability distribution,feature table,to do,
+3,3.2,CSGD (censored-shifted gamma),ECMWF only (ensemble mean + spread),pooled or per cell,probability distribution,feature table,to do,
+3,3.3,Logistic regression (terciles / events),ECMWF only or all 119,pooled over cells,tercile / event probabilities,feature table,to do,
+3,3.4,Bayesian model averaging (BMA),ECMWF only (10 members),per cell or region,probability distribution,ECMWF members (zarr),to do,
+3,3.5,Rank-histogram recalibration,ECMWF only (10 members),per cell or region,calibrated ensemble,ECMWF members (zarr),to do,
+3,3.6,Ensemble dressing / kernel methods,ECMWF only (10 members),per cell or region,probability distribution,ECMWF members (zarr),to do,
+3,3.7,ECC / Schaake shuffle,ECMWF members + observed history,whole maps,spatially consistent ensemble,ECMWF members (zarr) + CHIRPS,to do,
+3,3.8,Quantile CatBoost / quantile gradient boosting,all 119,pooled over cells,amount quantiles,feature table,to do,
+3,3.9,Distributional regression forests,all 119,pooled over cells,probability distribution,feature table,to do,
+3,3.10,Probabilistic neural networks,all 119 (or maps),pooled or whole maps,probability distribution,feature table or gridded maps,to do,
