@@ -91,3 +91,23 @@ def stats(s) -> dict:
         "bias": float(se / w),
         "r": float(r),
     }
+
+
+MASK = Path(
+    os.environ.get(
+        "CALIB_MASK",
+        "/scratch/njoel/ICPAC_DATA_HUB/DOMAIN/authoritative_icpac11_mask.npz",
+    )
+)
+
+
+def cell_country(lat: np.ndarray, lon: np.ndarray) -> tuple[np.ndarray, list[str]]:
+    """Country id (0 = none) of each cell from the ICPAC-11 mask, and the country names."""
+    with np.load(MASK, allow_pickle=True) as z:
+        la, lo, cid = z["latitude"], z["longitude"], z["country_id"]
+        names = (
+            [str(x) for x in z["country_names"]] if "country_names" in z.files else []
+        )
+    r = np.clip(np.rint((lat - la[0]) / (la[1] - la[0])).astype(int), 0, la.size - 1)
+    c = np.clip(np.rint((lon - lo[0]) / (lo[1] - lo[0])).astype(int), 0, lo.size - 1)
+    return cid[r, c].astype(np.int16), names
