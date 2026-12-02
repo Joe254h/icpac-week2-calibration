@@ -160,7 +160,8 @@ def choose(Gyears, train_blocks, S, t, kind):
 
 
 # ---------------------------------------------------------------- run
-def run() -> None:
+def run(scheme: str = "block") -> None:
+    FOLDS = C.folds(scheme)
     G, meta = load()
     zc = meta["zcols"]
     P = len(zc)
@@ -203,8 +204,8 @@ def run() -> None:
         keys = (
             [None] if split is None else (list(SEASONS) if split == "season" else all_r)
         )
-        for k, test_block in enumerate(C.FOLDS):
-            train_blocks = [b for b in C.FOLDS if b != test_block]
+        for k, test_block in enumerate(FOLDS):
+            train_blocks = [b for b in FOLDS if b != test_block]
             D[name][k], settings[name][k] = {}, {}
             for key in keys:
                 msel = [
@@ -225,12 +226,12 @@ def run() -> None:
                     lasso_keep += np.abs(bs) > 1e-10
                     lasso_coef += bs
         print(
-            f"fitted {name}: settings per fold {[settings[name][k] for k in range(len(C.FOLDS))][:2]} ...",
+            f"fitted {name}: settings per fold {[settings[name][k] for k in range(len(FOLDS))][:2]} ...",
             flush=True,
         )
 
     # ---------------- scores: quadratic forms on the held-out strata
-    fold_of_year = {y: k for k, b in enumerate(C.FOLDS) for y in b}
+    fold_of_year = {y: k for k, b in enumerate(FOLDS) for y in b}
     u = np.zeros(P)
     u[zc.index("truth")] = 1.0
     names = ["mbc"] + list(methods)
@@ -293,7 +294,7 @@ def run() -> None:
                     "r": f"{r:.4f}",
                 }
             )
-    out = C.out_dir("group2a") / "linear"
+    out = C.out_dir("group2a") / ("linear" if scheme == "block" else f"linear_{scheme}")
     out.mkdir(exist_ok=True)
     with open(out / "LINEAR_METRICS.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]))
@@ -302,11 +303,15 @@ def run() -> None:
     order = np.argsort(-lasso_keep)
     with open(out / "LASSO_SELECTION.csv", "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["input", "folds_kept_of_6", "mean_standardised_coef"])
+        w.writerow(["input", f"folds_kept_of_{len(FOLDS)}", "mean_standardised_coef"])
         for j in order:
             w.writerow(
-                [inputs[j], int(lasso_keep[j]), f"{lasso_coef[j] / len(C.FOLDS):.5f}"]
+                [inputs[j], int(lasso_keep[j]), f"{lasso_coef[j] / len(FOLDS):.5f}"]
             )
+    # error coefficients of every fitted model, for the prediction pass (forecast = Z (d + u), clipped)
+    np.savez_compressed(out / "LINEAR_COEFS.npz", zcols=np.array(zc), regions=np.array(regions), scheme=scheme,
+                        folds=np.array([",".join(map(str, b)) for b in FOLDS]),
+                        **{f"{n}|{k}|{key}": D[n][k][key] for n in D for k in D[n] for key in D[n][k]})  # fmt: skip
     (out / "LINEAR_SETTINGS.json").write_text(
         json.dumps(settings, indent=1, default=str)
     )
@@ -340,5 +345,9 @@ def run() -> None:
 
 
 if __name__ == "__main__":
-    run()
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--scheme", choices=["block", "loyo"], default="block")
+    run(ap.parse_args().scheme)
     sys.exit(0)

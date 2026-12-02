@@ -25,12 +25,45 @@ are tested.
 
 ## 2b. Machine learning (methods 2.13–2.16), on the stage-1 residual
 
-| # | Method | Inputs | Status |
-|---|---|---|---|
-| 2.13 | Random forest | 119 | to do |
-| 2.14 | Gradient boosting: CatBoost, LightGBM, XGBoost | 24 vs 119 | CatBoost written (6 folds × 2 arms) |
-| 2.15 | Support vector regression | 119 (subsample) | to do |
-| 2.16 | Neural network (MLP) | 119 | to do |
+| # | Method | Inputs | Study | Status |
+|---|---|---|---|---|
+| 2.13 | Random forest | 119 | rf_B | written |
+| 2.14 | Gradient boosting: CatBoost, LightGBM, XGBoost | 24 (arm A) vs 119 (arm B) | catboost_A/B, lightgbm_A/B, xgboost_A/B | written |
+| 2.15 | Support vector regression (approximate: Nystroem RBF features + linear SVR) | 119, 400k-row subsample | svr_B | written |
+| 2.16 | Neural network (MLP, sklearn) | 119 | mlp_B | written |
+
+**Design** (`calib/group2b.py`):
+
+- **Target:** truth − MBC; forecast = max(MBC + prediction, 0).
+- **Training rows:** the group 2a row sample (every 64th mask cell, all 3,148 cases, about 10 million rows), cached once as one memory-mapped file.
+- **Leave one year out (17 folds):** each year is predicted by a model trained on the other 16 years. Cases starting within 14 days of the held-out year are left out (week-2 windows cross New Year).
+- **Learning curves:** the held-out year is only *recorded* as a learning curve (train and held-out RMSE per tree or epoch). It never stops training or picks a model. Curves are in `curves/<study>_<year>.json`.
+- **Tuning:** one Optuna study per learner × arm, with the same trial cap and time limit for each study. The objective is RMSE over three year-block inner folds (2005–10, 2011–16, 2017–21) on a 2-million-row subsample. Tuning sees 2005–2021, so 2022–2024 is the clean test.
+- **Benchmarks on the same rows, also leave one year out:** climatology, raw, MBC, 2.1 mos_raw and every 2a linear model.
+- **Metrics:** RMSE, MAE, bias, r, anomaly correlation, MSE skill vs climatology and vs MBC, KGE, and POD / FAR / ETS / frequency bias at 1, 10, 25 and 50 mm/week. They are reported by season and by year, with a year-block bootstrap for 119 vs 24 and for ML vs the best linear model.
+- **Outputs:** first on the sample's held-out rows (`SAMPLE_METRICS.csv`), then on all 205,600 cells (`FULL_METRICS.csv`, `FULL_CELL_MAPS.npz`, and per-month forecasts in `pred/` for group 3).
+
+**How to run** (one command, `parallel` partition, 32 CPUs per job):
+
+```bash
+cd ~/icpac-week2-calibration && git pull
+bash group2_postprocessing/submit_group2b.sh
+```
+
+| Step | Jobs | Estimated wall time |
+|---|---|---|
+| linear models refitted leave one year out | 1 | 10–30 min |
+| prepare (cache + benchmarks) | 1 | 15–30 min |
+| bench (timings → `BENCH.json`, real per-learner estimates) | 1 | 15–30 min, alongside tuning |
+| Optuna tuning, 9 studies × 2 workers, all at once | 18 | up to 8 h (time limit) |
+| leave-one-year-out fits, 9 × 17, up to 40 running | 153 | about 3–6 h |
+| score on the sample | 1 | 10 min |
+| prediction pass, one job per month | 12 | 1–2 h (disk bound) |
+| full-mask report | 1 | 10 min |
+
+Total: about 12–16 h. The bench log replaces these estimates with measured ones. Every step skips
+finished work, so rerunning the script after a failure redoes only what is missing. Disk: about
+30 GB of forecasts in `pred/`.
 
 ## 2c. Deep learning (methods 2.17–2.19)
 

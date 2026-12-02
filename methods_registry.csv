@@ -24,10 +24,10 @@ group,id,method,inputs,fitted,output,data_source,status,script
 2,2.10,SVD / MCA,ECMWF fields (+ pattern drivers: EOFs),per region and month,amount maps,ECMWF maps + EOF table,to do,
 2,2.11,Analog method,all 119,pooled; nearest past cases,amount,feature table,to do,
 2,2.12,Persistence post-processing,ECMWF + antecedent rain (G4 of the 119),per cell or pooled,amount,feature table,to do,
-2,2.13,Random forest,all 119,pooled over cells,amount (residual on stage 1),feature table,to do,
-2,2.14,Gradient boosting (XGBoost / LightGBM / CatBoost),all 119 (and 24 for comparison),pooled over cells,amount (residual on stage 1),feature table,written - CatBoost ready,drivers_v1/cv_catboost.py
-2,2.15,Support vector regression,all 119,pooled (subsample),amount (residual on stage 1),feature table,to do,
-2,2.16,Neural network (MLP),all 119,pooled over cells,amount (residual on stage 1),feature table,to do,
+2,2.13,Random forest,all 119,pooled over cells,amount (residual on stage 1),row sample (1/64) + full-mask prediction,written - LOYO with Optuna,calib/group2b.py
+2,2.14,Gradient boosting (XGBoost / LightGBM / CatBoost),all 119 (and 24 for comparison),pooled over cells,amount (residual on stage 1),row sample (1/64) + full-mask prediction,written - LOYO with Optuna (24 vs 119),calib/group2b.py
+2,2.15,Support vector regression,all 119,pooled (subsample),amount (residual on stage 1),row sample (approximate: Nystroem + linear SVR),written - LOYO with Optuna,calib/group2b.py
+2,2.16,Neural network (MLP),all 119,pooled over cells,amount (residual on stage 1),row sample + full-mask prediction,written - LOYO with Optuna,calib/group2b.py
 2,2.17,CNN / U-Net,ECMWF maps + 119 as map layers,whole maps,amount maps,gridded maps (new format),to do,
 2,2.18,ConvLSTM / transformers,ECMWF maps + 119 as map layers,whole maps over time,amount maps,gridded maps (new format),to do,
 2,2.19,Generative models (GAN / diffusion),ECMWF maps + 119 as map layers,whole maps,ensemble of amount maps,gridded maps (new format),to do,

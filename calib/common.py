@@ -111,3 +111,12 @@ def cell_country(lat: np.ndarray, lon: np.ndarray) -> tuple[np.ndarray, list[str
     r = np.clip(np.rint((lat - la[0]) / (la[1] - la[0])).astype(int), 0, la.size - 1)
     c = np.clip(np.rint((lon - lo[0]) / (lo[1] - lo[0])).astype(int), 0, lo.size - 1)
     return cid[r, c].astype(np.int16), names
+
+
+def folds(scheme: str = "block") -> list[tuple[int, ...]]:
+    """'block': the six year blocks; 'loyo': leave one year out (17 folds)."""
+    if scheme == "loyo":
+        return [(y,) for y in YEARS]
+    if scheme == "block":
+        return list(FOLDS)
+    raise ValueError(scheme)
