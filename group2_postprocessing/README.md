@@ -38,6 +38,7 @@ are tested.
 - **Training rows:** the group 2a row sample (every 64th mask cell, all 3,148 cases, about 10 million rows), cached once as one memory-mapped file.
 - **Leave one year out (17 folds):** each year is predicted by a model trained on the other 16 years. Cases starting within 14 days of the held-out year are left out (week-2 windows cross New Year).
 - **Learning curves:** the held-out year is only *recorded* as a learning curve (train and held-out RMSE per tree or epoch). It never stops training or picks a model. Curves are in `curves/<study>_<year>.json`.
+- **Reused from the old repo** (`drivers_v1/cv_catboost.py`): the operational CatBoost settings (300 trees, depth 6, learning rate 0.05, L2 8, 254 borders, RMSE, plain boosting, no bootstrap). They are the CatBoost default and trial 0 of both CatBoost studies, so tuning can only beat them. The column check for arm A (the 24 inputs end at `atmospheric_PC17`, MBC is input 7) also comes from there; every other study starts from its default as trial 0.
 - **Tuning:** one Optuna study per learner × arm, with the same trial cap and time limit for each study. The objective is RMSE over three year-block inner folds (2005–10, 2011–16, 2017–21) on a 2-million-row subsample. Tuning sees 2005–2021, so 2022–2024 is the clean test.
 - **Benchmarks on the same rows, also leave one year out:** climatology, raw, MBC, 2.1 mos_raw and every 2a linear model.
 - **Metrics:** RMSE, MAE, bias, r, anomaly correlation, MSE skill vs climatology and vs MBC, KGE, and POD / FAR / ETS / frequency bias at 1, 10, 25 and 50 mm/week. They are reported by season and by year, with a year-block bootstrap for 119 vs 24 and for ML vs the best linear model.
@@ -61,7 +62,10 @@ bash group2_postprocessing/submit_group2b.sh
 | prediction pass, one job per month | 12 | 1–2 h (disk bound) |
 | full-mask report | 1 | 10 min |
 
-Total: about 12–16 h. The bench log replaces these estimates with measured ones. Every step skips
+Total: about 12–16 h. The script reads the partition's time limit and never asks for more. A
+study whose tuning produced no finished trial is not fitted with defaults unless you set
+`G2B_ALLOW_DEFAULT=1`. Before any long job starts, `prepare` checks that Optuna's journal storage
+and all six learners work. The bench log replaces these estimates with measured ones. Every step skips
 finished work, so rerunning the script after a failure redoes only what is missing. Disk: about
 30 GB of forecasts in `pred/`.
 

@@ -122,8 +122,31 @@ def linear_forecast(lin, name, year, month, region_idx, Zin):
 
 
 # ---------------------------------------------------------------- prepare
+def smoke_test():
+    """Fail early (before 18 tuning and 153 fit jobs) if Optuna's journal storage or a learner is broken."""
+    import tempfile
+
+    import optuna
+    from optuna.storages import JournalStorage
+    from optuna.storages.journal import JournalFileBackend
+
+    with tempfile.TemporaryDirectory(dir=root()) as tmp:
+        st = optuna.create_study(storage=JournalStorage(JournalFileBackend(os.path.join(tmp, "smoke.log"))))
+        st.optimize(lambda tr: tr.suggest_float("x", 0, 1) ** 2, n_trials=2)
+    rng = np.random.default_rng(0)
+    X, y = rng.normal(size=(2000, 5)).astype(np.float32), rng.normal(size=2000)
+    for learner in ("catboost", "lightgbm", "xgboost", "rf", "svr", "mlp"):
+        q = default_params(learner)
+        q.update({k: 5 for k in ("iterations", "n_estimators") if k in q})
+        q.update({"epochs": 1, "n_components": 50} if learner in ("mlp", "svr") else {})
+        q = {k: v for k, v in q.items() if not (learner == "svr" and k == "epochs")}
+        fit_learner(learner, q, X, y, np.ones(2000), X[:100], y[:100], np.ones(100))
+    print(f"smoke test passed: optuna {optuna.__version__} journal storage and all six learners", flush=True)
+
+
 def prepare():
     """Write the training cache (one .npy) and the LOYO benchmark forecasts for the sample rows."""
+    smoke_test()
     d = root() / "cache"
     if (d / "meta.npz").is_file():
         print("skip prepare: cache exists")
@@ -201,6 +224,8 @@ def sample():
 
 def arm_cols(cols, arm):
     inputs = cols[2:]
+    if inputs[23] != "atmospheric_PC17" or inputs[6] != "MBC_forecast_mmweek":
+        raise RuntimeError("table columns are not in the expected order: arm A (the 24 inputs) would be wrong")
     feats = inputs[:24] if arm == "A" else inputs
     return [cols.index(c) for c in feats]
 
@@ -232,7 +257,7 @@ def bounded(learner, rows, rng):
 # ---------------------------------------------------------------- learners
 def default_params(learner):
     return {
-        "catboost": {"iterations": 800, "depth": 8, "learning_rate": 0.05, "l2_leaf_reg": 8.0, "border_count": 128},
+        "catboost": {"iterations": 300, "depth": 6, "learning_rate": 0.05, "l2_leaf_reg": 8.0, "border_count": 254},
         "lightgbm": {"n_estimators": 800, "num_leaves": 127, "learning_rate": 0.05, "min_child_samples": 200,
                      "subsample": 0.8, "colsample_bytree": 0.8, "reg_lambda": 1.0},
         "xgboost": {"n_estimators": 800, "max_depth": 8, "learning_rate": 0.05, "subsample": 0.8,
@@ -295,8 +320,10 @@ def fit_learner(learner, p, X, y, w, Xv=None, yv=None, wv=None, seed=SEED):
     if learner == "catboost":
         from catboost import CatBoostRegressor, Pool
 
+        # as the operational model (old repo drivers_v1/cv_catboost.py): RMSE, plain boosting, no bootstrap
         m = CatBoostRegressor(loss_function="RMSE", random_seed=seed, thread_count=THREADS, verbose=0,
-                              use_best_model=False, allow_writing_files=False, **p)  # fmt: skip
+                              bootstrap_type="No", boosting_type="Plain", use_best_model=False,
+                              allow_writing_files=False, **p)  # fmt: skip
         m.fit(Pool(X, y, weight=w), eval_set=Pool(Xv, yv, weight=wv) if have_v else None)
         r = m.get_evals_result()
         return m, {"train": r.get("learn", {}).get("RMSE", []), "heldout": r.get("validation", {}).get("RMSE", [])}
@@ -374,36 +401,46 @@ def predict_with(learner, model, X):
 
 # ---------------------------------------------------------------- bench
 def bench():
-    """Small fits at the default settings, scaled up to the full LOYO fits."""
+    """Times every learner at its default settings and scales up to one LOYO fit.
+
+    A warm-up fit first (imports, thread pools), then two sizes (trees or epochs); only the
+    difference is scaled, so fixed costs are not multiplied."""
     s = sample()
     rng = np.random.default_rng(1)
     n = min(400_000, len(s["truth"]))
     rows = np.sort(rng.choice(len(s["truth"]), size=n, replace=False))
-    y = (s["truth"] - s["mbc"])[rows]
-    out, est = {}, {}
+    y, w = (s["truth"] - s["mbc"])[rows], s["w"][rows]
     ntrain = len(train_rows(2013))
-    print(f"bench: {THREADS} threads; small fits on {n:,} rows; a LOYO fit trains on ~{ntrain:,} rows", flush=True)
+    print(f"bench: {THREADS} threads; fits on {n:,} rows; a LOYO fit trains on ~{ntrain:,} rows", flush=True)
+    res = {}
     for study in STUDIES:
         learner, arm = split_study(study)
         X = take(rows, arm_cols(s["cols"], arm))
         p = default_params(learner)
-        small, scale_it = dict(p), 1.0
-        for k in ("iterations", "n_estimators"):
-            if k in p:
-                small[k] = 20
-                scale_it = p[k] / 20
-        if learner == "mlp":
-            small["epochs"], scale_it = 1, p["epochs"]
-        t0 = time.time()
-        fit_learner(learner, small, X, y, s["w"][rows])
-        out[study] = time.time() - t0
+        key = {"catboost": "iterations", "mlp": "epochs"}.get(learner, "n_estimators")
+        sizes = (1, 3) if learner == "mlp" else (10, 40)
+
+        def timed(k, p=p, learner=learner, key=key, X=X):
+            q = dict(p)
+            if learner != "svr":
+                q[key] = k
+            t0 = time.time()
+            fit_learner(learner, q, X, y, w)
+            return time.time() - t0
+
+        timed(sizes[0])  # warm-up
+        t1, t2 = timed(sizes[0]), timed(sizes[1])
+        full = p.get(key, 1) if learner != "svr" else 1
+        per = max(t2 - t1, 0.0) / (sizes[1] - sizes[0]) if learner != "svr" else 0.0
+        small = t1 + per * (full - sizes[0]) if learner != "svr" else t1
         rows_fit = min(SUB_ROWS.get(learner, ntrain), ntrain)
-        est[study] = out[study] * (rows_fit / n) * scale_it
-        print(f"  {study:11s} small fit {out[study]:6.1f} s -> one LOYO fit ~{est[study] / 60:6.1f} min, "
-              f"17 fits ~{17 * est[study] / 3600:5.1f} job-hours", flush=True)  # fmt: skip
-    (root() / "BENCH.json").write_text(json.dumps({"small_fit_seconds": out, "loyo_fit_seconds": est,
-                                                   "threads": THREADS, "train_rows": ntrain}, indent=1))  # fmt: skip
-    print("note: estimates use the default settings; tuned settings (more trees, deeper) change them.")
+        est = small * rows_fit / n
+        res[study] = {"seconds_small": [t1, t2], "loyo_fit_seconds": est, "rows": rows_fit, key: full}
+        size = f", {full} {key}" if learner != "svr" else ""
+        print(f"  {study:11s} one LOYO fit ~{est / 60:6.1f} min ({rows_fit:,} rows{size}); "
+              f"17 fits ~{17 * est / 3600:5.1f} job-hours", flush=True)  # fmt: skip
+    (root() / "BENCH.json").write_text(json.dumps({"threads": THREADS, "train_rows": ntrain, "studies": res}, indent=1))
+    print("note: default settings; tuned settings (more or deeper trees, wider networks) can be 2-5x slower.")
     print("PASS bench")
 
 
@@ -432,6 +469,7 @@ def tune(study, trials, timeout):
     truth, mbc, w, yr = s["truth"][rows], s["mbc"][rows], s["w"][rows], s["year"][rows]
     day = s["day"][rows]
     st = study_handle(study)
+    st.enqueue_trial(default_params(learner), skip_if_exists=True)  # trial 0: the default / operational settings
     t_start = time.time()
 
     def objective(trial):
@@ -493,6 +531,8 @@ def fit_year(study, year):
     te = np.flatnonzero(s["year"] == year)
     y = s["truth"] - s["mbc"]
     p, source = best_params(study)
+    if source.startswith("DEFAULT") and os.environ.get("G2B_ALLOW_DEFAULT") != "1":
+        raise RuntimeError(f"{study}: no tuning result; set G2B_ALLOW_DEFAULT=1 to fit with the default settings")
     t0 = time.time()
     Xte = take(te, ix)
     model, curve = fit_learner(learner, p, take(tr, ix), y[tr], s["w"][tr], Xte, y[te], s["w"][te])
@@ -713,7 +753,8 @@ def predict_month(month):
     cell_se = {n: np.zeros((len(C.YEARS), ncell)) for n in names}
     mm = np.memmap(C.FEATURES / f"month_{month:02d}.f32", dtype="<f4", mode="r").reshape(-1, width)
     models, model_year = {}, None
-    for i, r in enumerate(m["case_ranges"]):
+    for i in np.argsort(cy, kind="stable"):  # year order: each year's models are loaded once
+        r = m["case_ranges"][i]
         y = int(r["year"])
         if y != model_year:  # load that year's LOYO models (reloaded only when the year changes)
             models = {}
