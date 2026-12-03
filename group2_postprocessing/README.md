@@ -44,7 +44,7 @@ are tested.
 - **Metrics:** RMSE, MAE, bias, r, anomaly correlation, MSE skill vs climatology and vs MBC, KGE, and POD / FAR / ETS / frequency bias at 1, 10, 25 and 50 mm/week. They are reported by season and by year, with a year-block bootstrap for 119 vs 24 and for ML vs the best linear model.
 - **Outputs:** first on the sample's held-out rows (`SAMPLE_METRICS.csv`), then on all 205,600 cells (`FULL_METRICS.csv`, `FULL_CELL_MAPS.npz`, and per-month forecasts in `pred/` for group 3).
 
-**How to run** (one command, `parallel` partition, 32 CPUs per job):
+**How to run** (one command, `parallel` partition, 48 CPUs per job, 4 jobs per node):
 
 ```bash
 cd ~/icpac-week2-calibration && git pull
@@ -56,7 +56,7 @@ bash group2_postprocessing/submit_group2b.sh
 | linear models refitted leave one year out | 1 | 10–30 min |
 | prepare (cache + benchmarks) | 1 | 15–30 min |
 | bench (timings → `BENCH.json`, real per-learner estimates) | 1 | 15–30 min, alongside tuning |
-| Optuna tuning, 9 studies × 2 workers, all at once | 18 | up to 8 h (time limit) |
+| Optuna tuning, 9 studies × 4 workers, all at once | 36 | up to 8 h (time limit) |
 | leave-one-year-out fits, 9 × 17, up to 40 running | 153 | about 3–6 h |
 | score on the sample | 1 | 10 min |
 | prediction pass, one job per month | 12 | 1–2 h (disk bound) |

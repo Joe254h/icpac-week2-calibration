@@ -1,11 +1,12 @@
 #!/bin/bash
 # Group 2b (methods 2.13-2.16): machine learning on the MBC residual, leave one year out.
-# One command submits the whole chain on the parallel partition, 32 CPUs per job:
+# One command submits the whole chain on the parallel partition. Default: 48 CPUs per job and 4 jobs per
+# node, so the 10 nodes (192 logical CPUs, ~232 GB each) are fully used:
 #
 #   1 linear   group 2a linear models refitted leave-one-year-out (benchmarks)     1 job
 #   2 prepare  training cache (row sample, one .npy) + LOYO benchmark forecasts      1 job
 #   3 bench    times every learner and estimates the fits                            1 job
-#   4 tune     Optuna, 9 studies x WORKERS workers, all at once                      18 jobs
+#   4 tune     Optuna, 9 studies x WORKERS workers, all at once                      36 jobs
 #              (trial 0 of each study = the default settings; for CatBoost the operational ones)
 #   5 fit      9 studies x 17 held-out years, all at once (up to FIT_MAX running)    153 jobs
 #   6 score    metrics on the sample's held-out rows                                 1 job
@@ -15,15 +16,18 @@
 # Every step skips work that is already done, so re-running this script after a failure only
 # redoes what is missing. Needs group 2a part 1 (gram + row sample) and the extracted columns.
 #
-# Settings (environment): PART, WORKERS (Optuna workers per study, default 2), G2B_TRIALS (trial cap
-# per study, default 40), G2B_TUNE_SECONDS (tuning time limit per worker, default 8 h), FIT_MAX,
-# FIT_TIME, PRED_TIME.
+# Settings (environment): PART, CPUS (per job, default 48), MEM (per job, default 52G), WORKERS (Optuna
+# workers per study, default 4), G2B_TRIALS (trial cap per study, shared by its workers, default 80),
+# G2B_TUNE_SECONDS (tuning time limit per worker, default 8 h), FIT_MAX (fits running at once,
+# default 40), FIT_TIME, PRED_TIME, AFTER (a job id: skip steps 1-2 and start after that job, e.g. a
+# prepare job that is already queued or running).
 set -euo pipefail
 PART=${PART:-parallel}
-CPUS=32
-WORKERS=${WORKERS:-2}
+CPUS=${CPUS:-48}
+MEM=${MEM:-52G}
+WORKERS=${WORKERS:-4}
 export CALIB_TABLE=${CALIB_TABLE:-features_full}
-export G2B_TRIALS=${G2B_TRIALS:-40}
+export G2B_TRIALS=${G2B_TRIALS:-80}
 export G2B_TUNE_SECONDS=${G2B_TUNE_SECONDS:-28800}
 FIT_MAX=${FIT_MAX:-40}
 FIT_TIME=${FIT_TIME:-12:00:00}
@@ -59,18 +63,22 @@ LIST="${STUDIES[*]}"
 RUN="cd $REPO && export PYTHONWARNINGS=ignore && python -u -m calib.group2b"
 sb() { sbatch --parsable -p "$PART" "$@"; }
 
-j1=$(sb --cpus-per-task=16 --mem=32G --time=$T2 -J g2bLIN -o "$LOG/1_linear_loyo.log" \
-  --wrap "cd $REPO && python -u -m calib.group2a_linear --scheme loyo")
-j2=$(sb -d afterok:$j1 --cpus-per-task=8 --mem=48G --time=$T3 -J g2bPREP -o "$LOG/2_prepare.log" \
-  --wrap "$RUN prepare")
-j3=$(sb -d afterok:$j2 --cpus-per-task=$CPUS --mem=48G --time=$T3 -J g2bBENCH -o "$LOG/3_bench.log" \
+if [[ -n ${AFTER:-} ]]; then
+  j1=skipped; j2=$AFTER
+else
+  j1=$(sb --cpus-per-task=16 --mem=32G --time=$T2 -J g2bLIN -o "$LOG/1_linear_loyo.log" \
+    --wrap "cd $REPO && python -u -m calib.group2a_linear --scheme loyo")
+  j2=$(sb -d afterok:$j1 --cpus-per-task=8 --mem=48G --time=$T3 -J g2bPREP -o "$LOG/2_prepare.log" \
+    --wrap "$RUN prepare")
+fi
+j3=$(sb -d afterok:$j2 --cpus-per-task=$CPUS --mem=$MEM --time=$T3 -J g2bBENCH -o "$LOG/3_bench.log" \
   --wrap "$RUN bench")
-j4=$(sb -d afterok:$j2 --array=0-$(( NS * WORKERS - 1 )) --cpus-per-task=$CPUS --mem=48G --time=$TUNE_TIME \
+j4=$(sb -d afterok:$j2 --array=0-$(( NS * WORKERS - 1 )) --cpus-per-task=$CPUS --mem=$MEM --time=$TUNE_TIME \
   -J g2bTUNE -o "$LOG/4_tune_%a.log" \
   --wrap "set -- $LIST; shift \$((SLURM_ARRAY_TASK_ID / $WORKERS)); $RUN tune --study \$1")
 # fits start when tuning has ended (afterany); a study with no finished trial is NOT fitted with
 # defaults unless G2B_ALLOW_DEFAULT=1 (the fit stops with that message)
-j5=$(sb -d afterany:$j4 --array=0-$(( NS * 17 - 1 ))%$FIT_MAX --cpus-per-task=$CPUS --mem=48G --time=$FIT_TIME \
+j5=$(sb -d afterany:$j4 --array=0-$(( NS * 17 - 1 ))%$FIT_MAX --cpus-per-task=$CPUS --mem=$MEM --time=$FIT_TIME \
   -J g2bFIT -o "$LOG/5_fit_%a.log" \
   --wrap "set -- $LIST; shift \$((SLURM_ARRAY_TASK_ID / 17)); $RUN fit --study \$1 --year \$((2005 + SLURM_ARRAY_TASK_ID % 17))")
 j6=$(sb -d afterany:$j5 --cpus-per-task=8 --mem=48G --time=$T2 -J g2bSCORE -o "$LOG/6_score.log" \
