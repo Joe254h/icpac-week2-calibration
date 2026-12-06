@@ -60,14 +60,31 @@ mkdir -p "$LOG"
 STUDIES=(catboost_A catboost_B lightgbm_A lightgbm_B xgboost_A xgboost_B rf_B svr_B mlp_B)
 NS=${#STUDIES[@]}
 LIST="${STUDIES[*]}"
-RUN="cd $REPO && export PYTHONWARNINGS=ignore && python -u -m calib.group2b"
+# The Python the jobs run: the one this script is started from (activate climate_dell first).
+# Batch jobs do not activate conda themselves, so the full path is written into every job, and
+# the packages every step needs are checked here, before anything is submitted.
+PY=${PY:-$(command -v python)}
+if ! "$PY" -c "import numpy, sklearn, optuna, catboost, lightgbm, xgboost" 2>/dev/null; then
+  echo "$PY lacks a package the study needs:"
+  "$PY" -c "import numpy, sklearn, optuna, catboost, lightgbm, xgboost" 2>&1 | tail -1
+  echo "Activate the environment (conda activate climate_dell) or install it:"
+  echo "  pip install optuna==4.9.0 catboost lightgbm xgboost scikit-learn"
+  exit 1
+fi
+echo "python: $PY"
+RUN="cd $REPO && export PYTHONWARNINGS=ignore && $PY -u -m calib.group2b"
 sb() { sbatch --parsable -p "$PART" "$@"; }
 
+LINEAR_DONE=$EXP/calibration/group2a_$TAG/linear_loyo/LINEAR_COEFS.npz
 if [[ -n ${AFTER:-} ]]; then
   j1=skipped; j2=$AFTER
+elif [[ -f $LINEAR_DONE ]]; then  # the linear models are already refitted: prepare at once
+  j1=done
+  j2=$(sb --cpus-per-task=8 --mem=48G --time=$T3 -J g2bPREP -o "$LOG/2_prepare.log" \
+    --wrap "$RUN prepare")
 else
   j1=$(sb --cpus-per-task=16 --mem=32G --time=$T2 -J g2bLIN -o "$LOG/1_linear_loyo.log" \
-    --wrap "cd $REPO && python -u -m calib.group2a_linear --scheme loyo")
+    --wrap "cd $REPO && $PY -u -m calib.group2a_linear --scheme loyo")
   j2=$(sb -d afterok:$j1 --cpus-per-task=8 --mem=48G --time=$T3 -J g2bPREP -o "$LOG/2_prepare.log" \
     --wrap "$RUN prepare")
 fi

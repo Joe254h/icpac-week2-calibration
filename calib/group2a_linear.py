@@ -338,7 +338,7 @@ def run(scheme: str = "block") -> None:
     )
     print(f"\nbest: {best}; beats MBC in {wins} of {len(yrs)} years (2006-2021)")
     print(
-        "lasso keeps (of 6 folds):",
+        f"lasso keeps (of {len(FOLDS)} folds):",
         ", ".join(f"{inputs[j]} {int(lasso_keep[j])}" for j in order[:12]),
     )
     print(f"PASS linear report: {out / 'LINEAR_METRICS.csv'}")
